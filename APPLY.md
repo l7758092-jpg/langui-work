@@ -4,6 +4,8 @@
 
 不要用旧的 `patches/generator.patch`、`patches/connector.patch`，也不要用一份更早的 `app.js` 覆盖现役 `restore/src`。那些旧补丁的基线还没有周末休息和年份切换，整文件覆盖会把现役页面退回去。不要把本仓库的 `index.html` 或任何生成结果写回生产页面，也不要改 `data.json`、`flow.test.js`、`migrate.test.js`、token 或发布锁。
 
+月度台账「同一任务、同一天只占一行」和开会类「会议」标签在 `generator/src/app.js`、`app.html`。记进库发布读的是机器上的 `restore/src`，不读这份模板。那份模板一旦落后，推上去的 `index.html` 会被整页盖掉。`generator/src/repair_index.py` 用本仓库模板重嵌页面，只换展示，不改工作数据。`publish` 在克隆仓库之后会跑它；GitHub Action 也会在 main 上的 `index.html` 缺这些标记时重嵌。同步现役 `restore/src` 时要带上当前 `generator/src`，不要用旧的 `app.js` 盖回去。
+
 每周工作汇报只同步这两份已审计补丁。先在副本上预览，没有拒绝再正式打上：
 
 ```sh

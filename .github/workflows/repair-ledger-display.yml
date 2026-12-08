@@ -1,0 +1,50 @@
+name: 补回月度台账展示
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - generator/src/app.js
+      - generator/src/app.html
+      - generator/src/build.py
+      - generator/src/repair_index.py
+      - .github/workflows/repair-ledger-display.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: repair-ledger-display
+  cancel-in-progress: true
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - name: 缺展示逻辑时按 generator 模板重嵌
+        run: |
+          set -eu
+          for i in 1 2 3 4 5; do
+            git fetch origin main
+            git reset --hard origin/main
+            python3 generator/src/repair_index.py --if-stale --in-place index.html
+            if git diff --quiet -- index.html; then
+              echo "展示逻辑还在，不用重嵌"
+              exit 0
+            fi
+            git add index.html
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "补回月度台账展示：同一任务同一天合并为一行"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "main 刚有新提交，按最新页面再重嵌"
+            sleep $((i * 2))
+          done
+          echo "重嵌后没能推上去"
+          exit 1
