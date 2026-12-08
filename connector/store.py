@@ -422,11 +422,21 @@ def wait_online(want, seconds):
         time.sleep(8)
 
 def publish(msg):
-    """推送当前 HTML 到 GitHub Pages；返回 (commit 是否有变化, 本地 sha)。"""
-    want = sha1(HTML); tmp = tempfile.mkdtemp(prefix='lg-pub-')
+    """推送当前 HTML 到 GitHub Pages；返回 (commit 是否有变化, 本地 sha)。
+
+    页面先按仓库里的 generator 模板重嵌再推。记进库本机的 restore/src 可能是旧模板，
+    直接整页覆盖会丢掉「同一任务同一天一行」和「会议」标签。重嵌只换展示，不改工作数据，
+    并把结果留在本地 HTML 上，后面的线上校验才对得上。
+    """
+    tmp = tempfile.mkdtemp(prefix='lg-pub-')
     try:
         rc, out = _run(['gh', 'repo', 'clone', REPO, tmp + '/r', '--', '-q', '--depth', '1'], timeout=120)
         if rc: raise RuntimeError('克隆仓库失败：' + out)
+        repair = tmp + '/r/generator/src/repair_index.py'
+        if os.path.isfile(repair):
+            rc, out = _run(['python3', repair, '--if-stale', '--in-place', HTML], timeout=180)
+            if rc: raise RuntimeError('按仓库模板重嵌网页失败：' + out)
+        want = sha1(HTML)
         shutil.copyfile(HTML, tmp + '/r/index.html')
         rc, out = _run(['git', 'status', '--porcelain'], cwd=tmp + '/r')
         if not out.strip(): return False, want
