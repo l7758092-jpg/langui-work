@@ -36,7 +36,16 @@ const data = {
       {seq: 1, day: '2026-11-17', text: '昨天旧记录', done: false},
       {seq: 2, day: '2026-11-17', text: '昨天最新记录', done: false}
     ]}),
-    task({id: 7, title: '合成去年', month: '2025-12', dateText: '12月1日', done: true, completed: '2025-12-01', note: '去年进度', plan: '2025-12-01', week: '2025-12-01', recordDay: '2025-12-01', sortDay: '2025-12-01', events: []})
+    task({id: 7, title: '合成去年', month: '2025-12', dateText: '12月1日', done: true, completed: '2025-12-01', note: '去年进度', plan: '2025-12-01', week: '2025-12-01', recordDay: '2025-12-01', sortDay: '2025-12-01', events: []}),
+    task({id: 8, title: '合成社交媒体开会', month: '2026-11', dateText: '11月10日', done: false, note: '社媒开会安排', plan: '2026-11-10', week: '2026-11-09', recordDay: '2026-11-10', sortDay: '2026-11-10', events: [
+      {seq: 80, day: '2026-11-10', text: '安排社交媒体开会', done: false}
+    ]}),
+    task({id: 10, title: '合成每周周会', month: '2026-11', dateText: '11月18日', done: false, note: '上午每周周会', plan: '2026-11-18', week: '2026-11-16', recordDay: '2026-11-18', sortDay: '2026-11-18', events: []}),
+    task({id: 11, title: '合成香港餐会影片', month: '2026-11', dateText: '11月12日', done: false, note: '餐会成片', plan: '2026-11-12', week: '2026-11-09', recordDay: '2026-11-12', sortDay: '2026-11-12', events: []}),
+    task({id: 12, title: '合成待继续事项', month: '2026-11', dateText: '11月9日', done: false, note: '还要做', plan: '2026-11-09', week: '2026-11-09', recordDay: '2026-11-09', sortDay: '2026-11-09', events: []}),
+    task({id: 13, title: '合成已开完的周会', month: '2026-11', dateText: '11月18日', done: true, completed: '2026-11-18', note: '周会开过了', plan: '2026-11-18', week: '2026-11-16', recordDay: '2026-11-18', sortDay: '2026-11-18', events: [
+      {seq: 130, day: '2026-11-18', text: '周会开过了', done: true}
+    ]})
   ],
   social: [],
   platforms: []
@@ -185,6 +194,34 @@ if (built.status !== 0) { console.error(built.stdout.toString(), built.stderr.to
   assert(ticks.some((row) => row.date === '2026-11-18' && !row.tick));
   const doneTicks = await page.evaluate(() => [...document.querySelectorAll('.ledger-scroll tbody tr')].filter((tr) => tr.children[1].textContent.includes('合成当天完成')).map((tr) => ({date: tr.children[0].textContent.trim(), tick: !!tr.querySelector('.ledger-tick')})));
   assert(doneTicks.some((row) => row.date === '2026-11-18' && row.tick));
+  const sameDay = await page.evaluate(() => [...document.querySelectorAll('.ledger-scroll tbody tr')].filter((tr) => tr.children[1].textContent.includes('合成再修改') && tr.children[0].textContent.includes('2026-11-18')).map((tr) => ({
+    titles: tr.children[1].textContent.split('合成再修改').length - 1,
+    note: tr.children[2].textContent,
+    items: tr.querySelectorAll('.ledger-progress-list li').length
+  })));
+  assert.equal(sameDay.length, 1, '同一天的两条进展应并成一行');
+  assert.equal(sameDay[0].titles, 1);
+  assert.equal(sameDay[0].items, 2);
+  assert(sameDay[0].note.includes('旧的改期说明') && sameDay[0].note.includes('更旧的安排'));
+  assert(ticks.filter((row) => row.date === '2026-11-13').length === 1);
+  const cardTags = (title) => page.evaluate((t) => {
+    const card = [...document.querySelectorAll('.planner-card')].find((c) => c.querySelector('h4')?.textContent === t);
+    return card ? card.querySelector('.planner-card-top').innerText : '';
+  }, title);
+  const socialMeet = await cardTags('合成社交媒体开会');
+  assert(socialMeet.includes('会议') && !socialMeet.includes('待继续'));
+  const weeklyMeet = await cardTags('合成每周周会');
+  assert(weeklyMeet.includes('会议') && !weeklyMeet.includes('待继续'));
+  const finishedMeet = await cardTags('合成已开完的周会');
+  assert(finishedMeet.includes('会议') && finishedMeet.includes('已完成') && !finishedMeet.includes('待继续'));
+  const banquet = await cardTags('合成香港餐会影片');
+  assert(banquet.includes('待继续') && !banquet.includes('会议'));
+  const carry = await cardTags('合成待继续事项');
+  assert(carry.includes('待继续') && !carry.includes('会议'));
+  const todayMeet = await item('.daily-list', '合成每周周会');
+  assert(todayMeet && todayMeet.badge === '会议' && !todayMeet.text.includes('待继续'));
+  const todayDoneMeet = await item('.daily-list', '合成已开完的周会');
+  assert(todayDoneMeet && todayDoneMeet.badge === '已完成' && todayDoneMeet.text.includes('会议'));
   const y = await item('.yesterday-list', '合成昨天');
   assert(y && y.text.includes('昨天最新记录') && !y.text.includes('昨天旧记录'));
   assert(!y.text.includes('今天的说明不能算昨天'));
