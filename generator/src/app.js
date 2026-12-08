@@ -827,7 +827,7 @@ function openEditor(id, week){
     '<label>下次跟进日期<input type="date" name="followUp" value="' + v(latest && latest.followUp) + '"></label>' +
     (row && row.history.length ? '<details><summary>进度历史</summary><ul>' + row.history.map(function(e){ return '<li>' + e.day + ' · ' + esc(e.progress || (e.done ? '已完成' : '—')) + '</li>'; }).join('') + '</ul></details>' : '') +
     '<label>具体制作要求<textarea name="requirements" maxlength="4000">' + v(row && row.requirements) + '</textarea></label>' +
-    '<p class="planner-original">此栏在维护模式只保存在这台浏览器，不会写入共享工作库。系统录入以连接器为准。</p>' +
+    '<p class="planner-original">此栏在维护模式只保存在这台浏览器，不会记进共享工作库。正式记录以连接器为准。</p>' +
     '<label>下一步<textarea name="nextStep" maxlength="1000">' + v(row && row.nextStep) + '</textarea></label>' +
     '<p role="alert" id="workError"></p><button class="work-button">保存</button></form>';
   dlg.dataset.id = row ? row.id : ''; dlg.dataset.week = week || '';
