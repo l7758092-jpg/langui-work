@@ -225,7 +225,8 @@ const FILE = 'file://' + out;
   await page.evaluate(() => document.querySelector('[data-edit="20260001"]').click());
   await page.waitForSelector('#workForm textarea[name=requirements]');
   const hint = await page.$eval('#workForm', (el) => el.innerText);
-  assert(hint.includes('只保存在这台浏览器'));
+  assert(hint.includes('此栏在维护模式只保存在这台浏览器，不会记进共享工作库。正式记录以连接器为准。'));
+  assert(!hint.includes('写入') && !hint.includes('系统录入'));
   await page.$eval('#workForm input[name=progress]', (el) => { el.value = '本地新进度'; });
   await page.click('#workForm .work-button');
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
@@ -251,7 +252,7 @@ const FILE = 'file://' + out;
   assert.equal(cleared.req, '');
   assert.equal(cleared.progress, '本地新进度');
   await closeDetail();
-  console.log('✓ 维护模式只写入 localStorage：改进度不丢要求，清空要求不改进度');
+  console.log('✓ 维护模式只记在 localStorage：改进度不丢要求，清空要求不改进度');
 
   assert.equal(errors.length, 0, errors.join('\n'));
   await browser.close();
