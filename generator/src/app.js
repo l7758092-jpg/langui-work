@@ -346,6 +346,16 @@ function workTag(row){
   var hue = Array.from(name).reduce(function(h, c){ return (h * 31 + c.charCodeAt(0)) % 360; }, 0);
   return '<span class="work-tag" style="--tag-h:' + hue + '">' + esc(name) + '</span>';
 }
+/* 周会、社媒开会等开会类。看标题和类别，不看说明正文，避免把餐会、音乐会、闭营会当成会议。 */
+function isMeetingTask(row){
+  var title = String(row && row.title || '');
+  var kind = String(row && (row.category || row.project) || '');
+  if (/开会|周会|例会/.test(title) || /开会|周会|例会/.test(kind)) return true;
+  if (kind === '会议' || /(?:^|[^\u4e00-\u9fff])会议|会议$/.test(kind)) return true;
+  if (/会议/.test(title) && !/餐会|音乐会|闭营会|基金会|见面会/.test(title)) return true;
+  return false;
+}
+function meetingTag(){ return '<span class="planner-carry-label planner-meeting">会议</span>'; }
 function briefText(s, limit){
   var t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   if (!t) return '';
@@ -469,10 +479,12 @@ function weekly(view, home){
   var dayEntry = function(r, day, mode){
     var ev = eventsOn(r, day), doneDay = completionDay(r), plannedToday = r.planned === day, completedToday = !!(r.done && doneDay === day);
     var follow = !!(r.done && plannedToday && doneDay && doneDay < day);
+    var meeting = isMeetingTask(r);
     var badge = '';
     if (mode === 'today') badge = completedToday ? '已完成' : (plannedToday && !r.done ? '今日安排' : (follow ? '本轮安排' : '当天进展'));
     else if (completedToday) badge = '已完成';
-    var html = '<div class="day-item-top"><strong>' + esc(r.title) + '</strong>' + (badge ? '<span class="daily-kind">' + badge + '</span>' : '') + collapseTopButton() + '</div>' +
+    if (meeting && !completedToday) badge = '会议';
+    var html = '<div class="day-item-top"><strong>' + esc(r.title) + '</strong>' + (meeting && completedToday ? meetingTag() : '') + (badge ? '<span class="daily-kind">' + badge + '</span>' : '') + collapseTopButton() + '</div>' +
       previewHtml(focusPreview(r, mode, day, ev)) +
       (follow ? '<p class="day-key">此前已完成 ' + esc(doneDay) + '</p>' : '') +
       '<div class="planner-foot">' + hintTags(r) + detailButton() + '</div>' +
@@ -523,8 +535,8 @@ function weekly(view, home){
     if (r.originalPlan && r.originalPlan !== r.planned) dateBits.push('<p class="planner-original">原计划：' + esc(r.originalPlan) + '</p>');
     return '<li class="planner-card" data-expand-key="schedule:' + r.id + '"><div class="planner-card-top"><span class="' + (displayDate ? 'planner-date' : 'planner-date planner-date-empty') + '">' +
       (displayDate ? '<time datetime="' + displayDate + '">' + dateLabel(displayDate) + '</time><small>' + WD[new Date(displayDate + 'T00:00:00Z').getUTCDay()] + '</small>' : '日期未定') + '</span><div>' +
-      workTag(r) + (isUpdate ? '<span class="planner-carry-label">本周进展</span>' : '') + (r.urgent && !r.done ? '<span class="planner-urgent">紧急</span>' : '') +
-      (!isUpdate && r.planned && r.planned < week && !r.done && week === currentWeek ? '<span class="planner-carry-label">待继续</span>' : '') +
+      workTag(r) + (isMeetingTask(r) ? meetingTag() : '') + (isUpdate ? '<span class="planner-carry-label">本周进展</span>' : '') + (r.urgent && !r.done ? '<span class="planner-urgent">紧急</span>' : '') +
+      (!isMeetingTask(r) && !isUpdate && r.planned && r.planned < week && !r.done && week === currentWeek ? '<span class="planner-carry-label">待继续</span>' : '') +
       (r.review ? '<span class="work-tag">' + esc(r.review) + '</span>' : '') + (laterRound(r) ? '<span class="planner-carry-label">此前已完成</span>' : (r.done ? '<span class="planner-done">已完成</span>' : '')) +
       collapseTopButton() + '</div></div>' +
       '<h4>' + esc(r.title) + '</h4>' + (r.videoStage ? videoStageLine(r.videoStage) : '') +
@@ -628,12 +640,55 @@ function speechText(activity){
 /* month-ledger.tsx */
 function description(v){ var t = (v || '').trim(); return /^(?:已完成|完成|\d+(?:\.\d+)?%?)$/.test(t) ? '' : t; }
 /* 说明默认收成几行。全文仍在页面里，点「展开全文」或这段文字即可看完，不改原文。 */
-function ledgerNoteCell(text, title){
+function ledgerNoteCell(text, title, html){
   if (!text) return esc(title) + '<small class="ledger-event">原表未记具体说明</small>';
-  var long = text.length > 120 || text.split('\n').length > 3;
-  if (!long) return '<div class="ledger-note">' + esc(text) + '</div>';
-  return '<div class="ledger-note" data-ledger-note="1"><div class="ledger-note-body">' + esc(text) + '</div>' +
+  var shown = html || esc(text);
+  var long = text.length > 120 || String(text).split('\n').length > 3;
+  if (!long) return '<div class="ledger-note">' + shown + '</div>';
+  return '<div class="ledger-note" data-ledger-note="1"><div class="ledger-note-body">' + shown + '</div>' +
     '<button type="button" class="work-link ledger-note-toggle" data-ledger-note-toggle="1" aria-expanded="false">展开全文</button></div>';
+}
+/* 月度记录按每条进展各存一行。同一任务、同一天收成一行，任务名只留一次，进展放在说明里。 */
+function ledgerDayToken(entry){
+  var key = dayKey(entry);
+  return key === '9999-99-99' ? 'raw:' + String(entry.date || '') : key;
+}
+function groupLedgerEntries(list){
+  var groups = [], index = {};
+  list.forEach(function(e){
+    var id = e.row.id + '|' + ledgerDayToken(e);
+    var at = index[id];
+    if (at == null){
+      index[id] = groups.length;
+      groups.push({ row: e.row, month: e.month, date: e.date, items: [e], keys: [e.key] });
+    } else {
+      var g = groups[at];
+      g.items.push(e);
+      g.keys.push(e.key);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(e.date) && !/^\d{4}-\d{2}-\d{2}$/.test(g.date)) g.date = e.date;
+    }
+  });
+  return groups;
+}
+function ledgerGroupNotes(g){
+  var notes = [], seen = {};
+  g.items.forEach(function(e){
+    var text = description(e.progress);
+    if (!text || seen[text]) return;
+    seen[text] = 1;
+    notes.push(text);
+  });
+  if (!notes.length){ var fallback = description(g.row.progress); if (fallback) notes.push(fallback); }
+  return notes;
+}
+function ledgerGroupCell(g){
+  var notes = ledgerGroupNotes(g);
+  if (notes.length <= 1) return ledgerNoteCell(notes[0] || '', g.row.title);
+  var html = '<ul class="ledger-progress-list">' + notes.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
+  return ledgerNoteCell(notes.join('\n'), g.row.title, html);
+}
+function ledgerDayDone(row, date){
+  return !!(row.done && completionDay(row) && completionDay({ completed: null, date: date, month: row.month }) === completionDay(row));
 }
 function monthLabel(v){ return /-00$/.test(v) ? v.slice(0,4) + '年 · 月份待核' : v.slice(0,4) + '年' + Number(v.slice(5)) + '月'; }
 function ledgerSelection(){
@@ -655,21 +710,22 @@ function monthLedger(){
   var entries = M.ledgerEntries.filter(function(e){ return e.month === selected; });
   var categories = uniq(M.rows.filter(function(r){ return r.category; }).map(function(r){ return r.category; })).sort();
   var query = f.q.trim().toLowerCase();
-  var visible = ledgerSchedule((f.project && !month ? M.ledgerEntries : entries).filter(function(e){ var row = e.row;
+  var visible = groupLedgerEntries(ledgerSchedule((f.project && !month ? M.ledgerEntries : entries).filter(function(e){ var row = e.row;
     return (!query || (row.title + ' ' + row.progress + ' ' + (row.requirements || '') + ' ' + (row.project || '')).toLowerCase().indexOf(query) >= 0) && (!f.project || row.project === f.project) && (!f.category || row.category === f.category) &&
-      (f.status === 'done' ? row.done : f.status === 'open' ? !row.done : !f.status || row.progress === f.status); }));
-  var latest = {}; visible.forEach(function(e){ latest[e.row.id] = e.key; });
+      (f.status === 'done' ? row.done : f.status === 'open' ? !row.done : !f.status || row.progress === f.status); })));
+  var latest = {}; visible.forEach(function(g){ latest[g.row.id] = g.keys[g.keys.length - 1]; });
+  var monthRows = groupLedgerEntries(ledgerSchedule(entries));
    var year = selected.slice(0,4);
   var yearMonths = [1,2,3,4,5,6,7,8,9,10,11,12].map(function(n){ return year + '-' + String(n).padStart(2,'0'); });
   var yearRows = M.rows.filter(function(r){ return (r.month || '').slice(0,4) === year; }).length;
-  var count = function(v){ return M.ledgerEntries.filter(function(e){ return e.month === v; }).length; };
+  var count = function(v){ return groupLedgerEntries(ledgerSchedule(M.ledgerEntries.filter(function(e){ return e.month === v; }))).length; };
   var opt = function(value, label, cur){ return '<option value="' + esc(value) + '"' + (value === cur ? ' selected' : '') + '>' + esc(label) + '</option>'; };
   /* 进度只保留完成状态。短备注（如「2/19 导出」）是说明，不是可筛的状态。 */
   var statusExtra = (f.status && f.status !== 'done' && f.status !== 'open') ? opt(f.status, briefText(f.status, 24), f.status) : '';
   var projectFilter = (M.projects.length || f.project) ? '<label class="ledger-select"><span>项目</span><select aria-label="项目" name="project">' + opt('', '全部项目', f.project) + M.projects.map(function(p){ return opt(p, p, f.project); }).join('') + (f.project && M.projects.indexOf(f.project) < 0 ? opt(f.project, f.project, f.project) : '') + '</select></label>' : '';
   var categoryFilter = (categories.length || f.category) ? '<label class="ledger-select"><span>分类</span><select aria-label="分类" name="category">' + opt('', '全部分类', f.category) + categories.map(function(c){ return opt(c, c, f.category); }).join('') + (f.category && categories.indexOf(f.category) < 0 ? opt(f.category, f.category, f.category) : '') + '</select></label>' : '';
   var o = '<h2 class="work-month-title" id="archive">月度工作记录</h2><div class="ledger-summary" aria-label="当月概览"><div class="ledger-period"><small>当前档案</small><strong>' + monthLabel(selected) + '</strong></div>' +
-    '<div><small>当月记录</small><strong>' + entries.length + '</strong></div><div><small>已完成</small><strong>' + entries.filter(function(e){ return e.row.done; }).length + '</strong></div><div><small>未标完成</small><strong>' + entries.filter(function(e){ return !e.row.done; }).length + '</strong></div></div>';
+    '<div><small>当月记录</small><strong>' + monthRows.length + '</strong></div><div><small>已完成</small><strong>' + monthRows.filter(function(g){ return g.row.done; }).length + '</strong></div><div><small>未标完成</small><strong>' + monthRows.filter(function(g){ return !g.row.done; }).length + '</strong></div></div>';
    o += '<div class="ledger-layout"><nav class="ledger-nav month-archive" aria-label="月份"><div class="month-archive-head"><span>月度档案</span><strong>' + year + '</strong><small>' + (yearRows ? '该年工作索引' : '该年没有工作记录') + '</small></div><div class="month-archive-groups">' +
     [1,2,3,4].map(function(q){ return '<div class="month-quarter"><div class="month-quarter-label"><b>Q' + q + '</b><span>第' + ['一','二','三','四'][q - 1] + '季度</span></div><div class="month-tiles">' +
       yearMonths.filter(function(v){ return Math.ceil(Number(v.slice(5)) / 3) === q; }).map(function(v){
@@ -681,12 +737,15 @@ function monthLedger(){
     '<label class="ledger-select"><span>进度</span><select aria-label="进度" name="status">' + opt('', '全部进度', f.status) + opt('done', '已完成', f.status) + opt('open', '未标完成', f.status) + statusExtra + '</select></label>' +
     '<button type="submit">筛选</button></form>';
   if (visible.length){
-    o += '<div class="ledger-scroll"><table><thead><tr><th scope="col">日期</th><th scope="col">工作任务</th><th scope="col">说明</th><th scope="col" class="ledger-completion">完成情况</th></tr></thead><tbody>' + visible.map(function(e){ var row = e.row;
-      var ev = !row.done && e.key === latest[row.id] && (row.planned || row.originalPlan || row.deadline) ? '<small class="ledger-event">' + (row.planned ? '工作日：' + row.planned : row.originalPlan ? '工作日待安排' : '') + (row.deadline ? ((row.planned || row.originalPlan) ? ' · ' : '') + '交付：' + row.deadline : '') + '</small>' : '';
-      return '<tr><td>' + esc(e.date) + '</td><td>' + esc(row.title) + ' ' + (row.project ? archiveLink('?project=' + encodeURIComponent(row.project) + '#archive', esc(row.project)) : '') + ' ' + workTag(row) + ev +
-        (EDIT && e.key === latest[row.id] ? ' <button class="work-link" data-edit="' + row.id + '">详情／更新</button>' : '') + '</td><td>' +
-        ledgerNoteCell(description(e.progress) || description(row.progress), row.title) +
-        '</td><td class="ledger-completion">' + (row.done && completionDay(row) && completionDay({ completed: null, date: e.date, month: row.month }) === completionDay(row) ? '<span role="img" aria-label="已完成" class="ledger-tick">✓</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    o += '<div class="ledger-scroll"><table><thead><tr><th scope="col">日期</th><th scope="col">工作任务</th><th scope="col">说明</th><th scope="col" class="ledger-completion">完成情况</th></tr></thead><tbody>' + visible.map(function(g){ var row = g.row;
+      var isLatest = g.keys.indexOf(latest[row.id]) >= 0;
+      var ev = !row.done && isLatest && (row.planned || row.originalPlan || row.deadline) ? '<small class="ledger-event">' + (row.planned ? '工作日：' + row.planned : row.originalPlan ? '工作日待安排' : '') + (row.deadline ? ((row.planned || row.originalPlan) ? ' · ' : '') + '交付：' + row.deadline : '') + '</small>' : '';
+      var noteCount = ledgerGroupNotes(g).length;
+      var many = noteCount > 1 ? '<small class="ledger-event">当天 ' + noteCount + ' 条进展</small>' : '';
+      return '<tr><td>' + esc(g.date) + '</td><td>' + esc(row.title) + ' ' + (row.project ? archiveLink('?project=' + encodeURIComponent(row.project) + '#archive', esc(row.project)) : '') + ' ' + workTag(row) + many + ev +
+        (EDIT && isLatest ? ' <button class="work-link" data-edit="' + row.id + '">详情／更新</button>' : '') + '</td><td>' +
+        ledgerGroupCell(g) +
+        '</td><td class="ledger-completion">' + (g.items.some(function(e){ return ledgerDayDone(row, e.date); }) ? '<span role="img" aria-label="已完成" class="ledger-tick">✓</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
   } else o += '<p class="ledger-empty">' + (entries.length ? '没有符合筛选条件的记录' : (yearRows ? '这个月没有工作记录。' : year + '年没有工作记录。')) + '</p>';
   o += '</section></div>';
   return o;
